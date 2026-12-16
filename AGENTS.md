@@ -46,10 +46,11 @@ Code below a `// defunc` comment (and files starting with one) is unmaintained: 
 
 The optional `assay` column of `samples_file` (`chromatin`|`dnase`|`atac` or `rna`|`rnaseq`; blank → `params.default_assay`, default `chromatin`) picks the branch per sample, in both entries above. Reads are trimmed once and then split by `main.nf:routeByAssay`, because a workflow/process can be called only once per scope. A `sample_id` must not mix assays (checked up front in `load_samples()`). A branch is only set up if the file has samples for it, so RNA params can stay empty for chromatin-only runs.
 
-Code: `sra.nf` (download, shared with the chromatin `alignFromSRA`), `rnaseq.nf` (STAR), `kallisto.nf`, `bin/merge_star_counts.py`, `bin/merge_kallisto.py`; `main.nf:rnaPipeline` chooses the branches. It reuses `trimReads` and does not touch the bwa/hotspot3 processes. Params are in the `// RNA-seq` and `// kallisto` blocks of the params files (`gtf_file`, `star_index`, `transcriptome_fasta`, `kallisto_index`, `rna_strandedness`, ...). Details and outputs are in the README, "RNA-seq workflows".
+Code: `sra.nf` (download, shared with the chromatin `alignFromSRA`), `rnaseq.nf` (STAR), `kallisto.nf`, `bin/merge_star_counts.py` (sums the STAR counts of a sample's runs); `main.nf:rnaPipeline` chooses the branches. It reuses `trimReads` and does not touch the bwa/hotspot3 processes. Params are in the `// RNA-seq` and `// kallisto` blocks of the params files (`gtf_file`, `star_index`, `transcriptome_fasta`, `kallisto_index`, `rna_strandedness`, ...). Details and outputs are in the README, "RNA-seq workflows".
 
 - Index paths go through `bind_opts()` (helpers.nf), which skips empty params, so unused RNA params may stay `""`.
-- `rna_strandedness` defaults to `unstranded`; stranded libraries (e.g. TruSeq, dUTP) need `reverse`, otherwise counts are still produced but strand information is not used.
+- `rna_strandedness` only affects kallisto (`--fr-stranded` / `--rf-stranded`); stranded libraries (e.g. TruSeq, dUTP) need `reverse`. STAR's per-sample tables keep all three strandedness columns.
+- The RNA branch deliberately writes per-sample outputs only; there is no samples x genes count matrix.
 - Process stubs exist for the new RNA processes and `symlink_or_download` (`-stub-run`), but `fastp` has none: for wiring tests put a fake `fastp` on `PATH`.
 
 ## Processing details (easy to get wrong)

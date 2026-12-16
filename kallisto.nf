@@ -5,7 +5,6 @@ include { bind_opts } from "./helpers"
 
 transcriptomeContainer = bind_opts(params.transcriptome_fasta)
 kallistoIndexContainer = bind_opts(params.kallisto_index)
-gtfContainer = bind_opts(params.gtf_file)
 
 
 /*
@@ -97,40 +96,6 @@ def kallisto_reads(r1s, r2s, is_paired) {
 }
 
 
-/*
- * Transcript (and, with a GTF, gene) level count / TPM matrices for all samples.
- */
-process kallisto_matrix {
-    container "${params.container}"
-    containerOptions "${gtfContainer}"
-    publishDir "${params.outdir}"
-
-    input:
-        path(quant_dirs)
-
-    output:
-        path("rnaseq.kallisto.*.tsv")
-
-    script:
-    gtf = params.gtf_file ? "--gtf ${params.gtf_file}" : ""
-    """
-    python3 ${projectDir}/bin/merge_kallisto.py \
-        --output-prefix rnaseq.kallisto \
-        ${gtf} \
-        ${quant_dirs}
-    """
-
-    stub:
-    gtf = params.gtf_file ? "--gtf ${params.gtf_file}" : ""
-    """
-    python3 ${projectDir}/bin/merge_kallisto.py \
-        --output-prefix rnaseq.kallisto \
-        ${gtf} \
-        ${quant_dirs}
-    """
-}
-
-
 workflow quantKallisto {
     take: // output of trimReads: [ag_id, r1, r2, is_paired]
         trimmed_reads
@@ -151,12 +116,6 @@ workflow quantKallisto {
             | groupTuple()
             | combine(index)
             | kallisto_quant
-
-        matrices = quant
-            | map { it -> it[1] }
-            | collect
-            | kallisto_matrix
     emit:
         quant
-        matrices
 }

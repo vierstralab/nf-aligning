@@ -159,46 +159,13 @@ process merge_gene_counts {
     script:
     name = "${group_key}.ReadsPerGene.tsv"
     """
-    python3 ${projectDir}/bin/merge_star_counts.py sum --output ${name} ${counts}
+    python3 ${projectDir}/bin/merge_star_counts.py --output ${name} ${counts}
     """
 
     stub:
     name = "${group_key}.ReadsPerGene.tsv"
     """
-    python3 ${projectDir}/bin/merge_star_counts.py sum --output ${name} ${counts}
-    """
-}
-
-
-/*
- * Genes x samples count matrix for the whole run.
- */
-process gene_count_matrix {
-    container "${params.container}"
-    publishDir "${params.outdir}"
-
-    input:
-        path(sample_counts)
-
-    output:
-        path(name)
-
-    script:
-    name = "rnaseq.gene_counts.${params.rna_strandedness}.tsv"
-    """
-    python3 ${projectDir}/bin/merge_star_counts.py join \
-        --strandedness ${params.rna_strandedness} \
-        --output ${name} \
-        ${sample_counts}
-    """
-
-    stub:
-    name = "rnaseq.gene_counts.${params.rna_strandedness}.tsv"
-    """
-    python3 ${projectDir}/bin/merge_star_counts.py join \
-        --strandedness ${params.rna_strandedness} \
-        --output ${name} \
-        ${sample_counts}
+    python3 ${projectDir}/bin/merge_star_counts.py --output ${name} ${counts}
     """
 }
 
@@ -207,9 +174,6 @@ workflow alignRNA {
     take: // output of trimReads: [ag_id, r1, r2, is_paired]
         trimmed_reads
     main:
-        if (!(params.rna_strandedness in ["unstranded", "forward", "reverse"])) {
-            error "params.rna_strandedness must be one of: unstranded, forward, reverse (got '${params.rna_strandedness}')"
-        }
         if (params.star_index) {
             star_index = Channel.value(file(params.star_index, checkIfExists: true))
         } else {
@@ -228,12 +192,7 @@ workflow alignRNA {
         counts = aligned.counts
             | groupTuple()
             | merge_gene_counts
-
-        matrix = counts
-            | collect
-            | gene_count_matrix
     emit:
         bam
         counts
-        matrix
 }

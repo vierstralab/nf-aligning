@@ -205,14 +205,16 @@ RNA01	AG010	/data/reads/AG010_R1.fastq.gz	/data/reads/AG010_R2.fastq.gz	paired	r
 
 **kallisto** (`run_kallisto = true`, default `false`) pools all runs of a sample in one `kallisto quant` call. Set `kallisto_index` (an existing `.idx`) or `transcriptome_fasta` (transcript cDNA FASTA; the index is built and copied to `<outdir>/kallisto.idx`). A sample must not mix paired-end and single-end runs. For single-end data kallisto needs a fragment length estimate (`kallisto_fragment_length`, `kallisto_fragment_sd`). Use `--run_star false --run_kallisto true` to run kallisto only.
 
-Both tools use `rna_strandedness`: `unstranded`, `forward` (read 1 on the transcript strand) or `reverse` (dUTP / TruSeq stranded). For STAR it only selects the column written to the count matrix, because the per-sample tables keep all three.
+kallisto uses `rna_strandedness`: `unstranded`, `forward` (`--fr-stranded`, read 1 on the transcript strand) or `reverse` (`--rf-stranded`, dUTP / TruSeq stranded). STAR's per-sample gene count tables keep all three strandedness columns, so STAR does not need it.
+
+The pipeline writes per-sample results only; it does not build a samples x genes matrix.
 
 | Parameter | Description |
 |---|---|
-| `genome_fasta_file`, `gtf_file` | Genome FASTA and annotation (GTF); needed to build a STAR index. `gtf_file` also enables gene-level kallisto tables |
+| `genome_fasta_file`, `gtf_file` | Genome FASTA and annotation (GTF); needed to build a STAR index |
 | `star_index` | Pre-built STAR index directory; built if empty |
 | `run_star`, `run_kallisto` | Enable each branch (defaults `true` / `false`) |
-| `rna_strandedness` | `unstranded` (default), `forward` or `reverse` |
+| `rna_strandedness` | kallisto library type: `unstranded` (default), `forward` or `reverse` |
 | `star_threads`, `star_sjdb_overhang`, `star_genome_sa_index_nbases`, `star_extra_args` | STAR resources and options. The `star` label in the `Altius` profile requests 40 GB + 10 GB per attempt |
 | `transcriptome_fasta`, `kallisto_index` | kallisto reference; the transcriptome and the GTF must be the same annotation release |
 | `kallisto_threads`, `kallisto_kmer`, `kallisto_bootstraps`, `kallisto_fragment_length`, `kallisto_fragment_sd`, `kallisto_extra_args` | kallisto options (bootstraps are needed for sleuth) |
@@ -323,14 +325,11 @@ Use peaks for downstream analyses such as building the DHS index.
 │   ├── <sample_id>.ReadsPerGene.tsv                # STAR gene counts summed over runs: unstranded, forward, reverse columns
 │   ├── <sample_id>.kallisto/                       # kallisto output: abundance.tsv, abundance.h5, run_info.json (run_kallisto)
 │   └── stats/<align_id>/                           # fastp reports, STAR Log.final.out and SJ.out.tab, ffq metadata (SRA mode)
-├── rnaseq.gene_counts.<strandedness>.tsv           # STAR gene counts, genes x samples
-├── rnaseq.kallisto.transcript_{counts,tpm}.tsv     # kallisto estimated counts and TPM, transcripts x samples
-├── rnaseq.kallisto.gene_{counts,tpm}.tsv           # same summed per gene (only if `gtf_file` is set)
 ├── star_index/                                     # only if built by the pipeline
 └── kallisto.idx                                    # only if built by the pipeline
 ```
 
-Gene-level kallisto tables are plain sums of transcript values. For differential expression, run tximport on the per-sample `<sample_id>.kallisto/` folders instead.
+For gene-level analysis and differential expression, run tximport on the per-sample `<sample_id>.kallisto/` folders, or use the STAR gene count tables.
 
 # Authors
 

@@ -1,22 +1,14 @@
 #!/usr/bin/env python3
 """
-Combine STAR `ReadsPerGene.out.tab` tables.
-
-  sum   Add up the per-run tables of one sample (several SRA runs / lanes).
-        Output columns: gene_id, unstranded, forward, reverse
-        (STAR columns 2, 3 and 4 respectively).
-  join  Combine per-sample tables from `sum` into a genes x samples matrix,
-        taking one of the three count columns.
+Add up STAR `ReadsPerGene.out.tab` tables of one sample (several SRA runs / lanes).
+Output columns: gene_id, unstranded, forward, reverse (STAR columns 2, 3 and 4).
 """
 import argparse
 import csv
-import os
 import sys
 from collections import OrderedDict
 
 COLUMNS = ["unstranded", "forward", "reverse"]
-STAR_SUMMARY_ROWS = {"N_unmapped", "N_multimapping", "N_noFeature", "N_ambiguous"}
-SUFFIX = ".ReadsPerGene.tsv"
 
 
 def read_table(path, header):
@@ -64,44 +56,12 @@ def cmd_sum(args):
     write_table(args.output, ["gene_id"] + COLUMNS, ([g] + c for g, c in total.items()))
 
 
-def cmd_join(args):
-    idx = COLUMNS.index(args.strandedness)
-    samples, first_path, genes, columns = [], None, None, []
-    for path in sorted(args.files, key=os.path.basename):
-        name = os.path.basename(path)
-        name = name[: -len(SUFFIX)] if name.endswith(SUFFIX) else name
-        table = read_table(path, header=True)
-        if genes is None:
-            first_path, genes = path, table
-        else:
-            check_same_genes(first_path, genes, path, table)
-        samples.append(name)
-        columns.append(table)
-    rows = (
-        [g] + [t[g][idx] for t in columns]
-        for g in genes
-        if g not in STAR_SUMMARY_ROWS
-    )
-    write_table(args.output, ["gene_id"] + samples, rows)
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = p.add_subparsers(dest="command", required=True)
-
-    s = sub.add_parser("sum", help="sum runs of one sample")
-    s.add_argument("--output", required=True)
-    s.add_argument("files", nargs="+", help="STAR ReadsPerGene.out.tab files")
-    s.set_defaults(func=cmd_sum)
-
-    j = sub.add_parser("join", help="build a genes x samples matrix")
-    j.add_argument("--output", required=True)
-    j.add_argument("--strandedness", choices=COLUMNS, default="unstranded")
-    j.add_argument("files", nargs="+", help=f"per-sample *{SUFFIX} files from `sum`")
-    j.set_defaults(func=cmd_join)
-
+    p.add_argument("--output", required=True)
+    p.add_argument("files", nargs="+", help="STAR ReadsPerGene.out.tab files")
     args = p.parse_args()
-    args.func(args)
+    cmd_sum(args)
 
 
 if __name__ == "__main__":
