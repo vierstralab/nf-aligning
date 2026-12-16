@@ -19,8 +19,8 @@ Run everything from the repo root (or point `nextflow run` at it). Always pass a
 
 | Command | Input (`--samples_file`, TSV) | What it does |
 |---|---|---|
-| `nextflow run main.nf -profile <p>` | `sample_id, align_id, reads1, reads2, type[, adapterP7, adapterP5]` | Trim → align → stats → CRAM → hotspot3. |
-| `nextflow run main.nf -profile <p> -entry alignFromSRA` | `sample_id, align_id` (align_id = SRR accession) | Download from SRA → trim → align → CRAM → hotspot3. |
+| `nextflow run main.nf -profile <p>` | `sample_id, align_id, reads1, reads2, type[, adapterP7, adapterP5, assay]` | Trim → align → stats → CRAM → hotspot3. Rows with `assay = rna` go to the RNA-seq branch instead (below). |
+| `nextflow run main.nf -profile <p> -entry alignFromSRA` | `sample_id, align_id[, assay]` (align_id = SRR accession) | Download from SRA → trim → align → CRAM → hotspot3 (or the RNA-seq branch for `assay = rna`). |
 | `nextflow run aligning.nf -profile <p>` | `sample_id, reads1, reads2, type` (already trimmed) | Align → stats → CRAM. For debugging or finishing a stopped run. |
 | `nextflow run hotspots_calling.nf -profile <p>` | `sample_id, cram_file[, cram_index]` | hotspot3 only, on existing CRAM/BAM. Re-calls peaks without re-aligning. |
 | `nextflow run stats.nf -profile <p>` | `sample_id, cram_file, cram_index` | `collect_basic_stats` (filtered_aligned and duplicate counts) + `percent_dup`. |
@@ -41,6 +41,16 @@ Code below a `// defunc` comment (and files starting with one) is unmaintained: 
 - `helpers.nf:get_container()` adds `--bind` options for the directory holding a reference file (and its symlink target). It is evaluated when a `.nf` file loads, so every file it is called on must exist. If a process can't see a reference file inside the container, check this first.
 - Profiles: `Altius` (SLURM, apptainer via `module load apptainer`, singularity on). `new_cluster` and `old_cluster` only set queues and are meant to be combined, e.g. `-profile Altius,new_cluster`. Outside Altius, add a profile instead of editing `Altius`.
 - Key params: `outdir` (relative path expected), `samples_file`, `threads`, `genome_fasta_file` (BWA index prefix is the FASTA path without its extension, `.fai` also needed), `nuclear_chroms` (file, one name per line), `nuclear_chrom_sizes`, `mappable_bases`, `fdrs` (comma-separated, default `0.05,0.01,0.001`), `save_cram_mode` (`all` (default) | `nuclear`), `save_debug`. `chrominfo`, `spot1_mappable_file`, `readlength` and `subsampling_spot1_depth` (default 5M, keep it) are used only by `subsampling.nf -entry spot1score`, but `chrominfo` and `spot1_mappable_file` go through `get_container()` when `subsampling.nf` loads, so they must exist for every entry in it.
+
+## RNA-seq branch
+
+The optional `assay` column of `samples_file` (`chromatin`|`dnase`|`atac` or `rna`|`rnaseq`; blank → `params.default_assay`, default `chromatin`) picks the branch per sample, in both entries above. Reads are trimmed once and then split by `main.nf:routeByAssay`, because a workflow/process can be called only once per scope. A `sample_id` must not mix assays (checked up front in `load_samples()`). A branch is only set up if the file has samples for it, so RNA params can stay empty for chromatin-only runs.
+
+Code: `sra.nf` (download, shared with the chromatin `alignFromSRA`), `rnaseq.nf` (STAR), `kallisto.nf`, `bin/merge_star_counts.py`, `bin/merge_kallisto.py`; `main.nf:rnaPipeline` chooses the branches. It reuses `trimReads` and does not touch the bwa/hotspot3 processes. Params are in the `// RNA-seq` and `// kallisto` blocks of the params files (`gtf_file`, `star_index`, `transcriptome_fasta`, `kallisto_index`, `rna_strandedness`, ...). Details and outputs are in the README, "RNA-seq workflows".
+
+- Index paths go through `bind_opts()` (helpers.nf), which skips empty params, so unused RNA params may stay `""`.
+- `rna_strandedness` defaults to `unstranded`; stranded libraries (e.g. TruSeq, dUTP) need `reverse`, otherwise counts are still produced but strand information is not used.
+- Process stubs exist for the new RNA processes and `symlink_or_download` (`-stub-run`), but `fastp` has none: for wiring tests put a fake `fastp` on `PATH`.
 
 ## Processing details (easy to get wrong)
 

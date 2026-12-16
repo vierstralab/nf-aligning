@@ -12,3 +12,6 @@ def set_key_for_group_tuple(ch) {
   .map{ it -> tuple(groupKey(it[0], it[1].size()), *it[1..(it.size()-1)]) }
   .transpose()
 }
+
+// Bind-mount options for singularity; empty when the parameter is not set
+def bind_opts(path) { path ? get_container(path) : "" }

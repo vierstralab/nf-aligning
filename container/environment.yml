@@ -12,6 +12,8 @@ dependencies:
   - pysam
   - pigz
   - sra-tools
+  - star=2.7.10b
+  - kallisto=0.50.1
   - ffq=0.3.0
   - bedops
   - libflint

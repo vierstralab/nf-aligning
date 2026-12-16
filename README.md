@@ -17,6 +17,8 @@ The per-sample outputs (filtered CRAM, peaks, normalized density, fit statistics
 
 Coding agents: read [AGENTS.md](AGENTS.md) first.
 
+Besides the chromatin accessibility pipeline, the same entry points process RNA-seq samples (STAR alignment and gene counts, kallisto transcript quantification). The optional `assay` column of the samples file chooses the pipeline of each sample, see [RNA-seq workflows](#rna-seq-workflows).
+
 ## Table of contents
 
 - [Installation](#installation)
@@ -29,6 +31,7 @@ Coding agents: read [AGENTS.md](AGENTS.md) first.
 - [Usage](#usage)
   - [Align local FASTQ files](#align-local-fastq-files)
   - [Align reads downloaded from SRA](#align-reads-downloaded-from-sra)
+  - [RNA-seq workflows](#rna-seq-workflows)
   - [QC workflows](#qc-workflows)
   - [Subsampling workflows](#subsampling-workflows)
   - [Libraries with a high duplication rate](#libraries-with-a-high-duplication-rate)
@@ -36,6 +39,7 @@ Coding agents: read [AGENTS.md](AGENTS.md) first.
 - [Output files](#output-files)
   - [Main outputs](#main-outputs)
   - [Peak and hotspot calls](#peak-and-hotspot-calls)
+  - [RNA-seq outputs](#rna-seq-outputs)
 - [Authors](#authors)
 
 # Installation
@@ -140,6 +144,7 @@ Runs trimming, alignment, filtering and hotspot3 peak calling, writing per-sampl
 | `type` | `paired` or `single` |
 | `adapterP7` | (Optional) Adapter sequence for read 1; detected by `fastp` if omitted |
 | `adapterP5` | (Optional) Adapter sequence for read 2, paired-end only; detected by `fastp` if omitted |
+| `assay` | (Optional) `chromatin` (DNase/ATAC, default) or `rna`; see [RNA-seq workflows](#rna-seq-workflows) |
 
 Adapter sequences are cut at the first character that is not A, C, G or T, with a warning.
 
@@ -161,6 +166,7 @@ Downloads each run with `prefetch` and `fasterq-dump`, detects whether it is pai
 |---|---|
 | `sample_id` | Sample identifier; runs with the same `sample_id` are merged after alignment |
 | `align_id` | SRA run accession (e.g. `SRR26815981`) |
+| `assay` | (Optional) `chromatin` (default) or `rna` |
 
 ```tsv
 sample_id	align_id
@@ -169,6 +175,50 @@ SRX22512992	SRR26815982
 ```
 
 Downloaded FASTQs are saved to `<outdir>/<sample_id>/<align_id>/`, and the `ffq` run metadata to `<outdir>/<sample_id>/stats/<align_id>/<align_id>_info.json`. Runs that fail to download are skipped and the pipeline continues. Empty placeholder FASTQs are saved for them, so check that every run in `sra_runs.tsv` has non-empty FASTQs.
+
+## RNA-seq workflows
+
+RNA-seq and chromatin accessibility samples use the same entry points and samples files; the `assay` column of the samples file chooses the pipeline of each sample:
+
+| `assay` | Pipeline |
+|---|---|
+| `chromatin` (also `dnase`, `atac`) | trimming, bwa alignment, filtering, hotspot3 (everything above). Default |
+| `rna` (also `rnaseq`) | trimming, then STAR (default) and/or kallisto (opt-in) |
+
+```bash
+nextflow run main.nf -profile Altius --samples_file samples.tsv                   # local FASTQ files
+nextflow run main.nf -profile Altius -entry alignFromSRA --samples_file sra_runs.tsv   # SRA runs
+```
+
+```tsv
+sample_id	align_id	reads1	reads2	type	assay
+LIB001	AG001	/data/reads/AG001_R1.fastq.gz	/data/reads/AG001_R2.fastq.gz	paired	chromatin
+RNA01	AG010	/data/reads/AG010_R1.fastq.gz	/data/reads/AG010_R2.fastq.gz	paired	rna
+```
+
+- One file can mix both assays; each sample goes through the pipeline of its `assay`. Rows without a value use `default_assay` (`chromatin` unless changed, e.g. `--default_assay rna` for an RNA-only file without the column).
+- All runs of a `sample_id` must have the same assay, and `align_id` must be unique across the whole file.
+- The settings of a pipeline are only checked when the file has samples for it, so RNA-seq parameters (`star_index`, `gtf_file`, ...) may stay empty for chromatin-only runs.
+- Both assays share `outdir`; RNA-seq sample folders contain a `.star.bam` / `.kallisto/` instead of the CRAM and hotspot3 files.
+
+**STAR** (`run_star = true`, default) aligns each run with the ENCODE long RNA-seq settings and counts reads per gene (`--quantMode GeneCounts`). Runs sharing a `sample_id` are merged into one coordinate-sorted BAM, and their gene counts are summed. Set either `star_index` (an existing STAR index directory) or `gtf_file` (the index is then built from `genome_fasta_file` and the GTF, and copied to `<outdir>/star_index`; reuse it by setting `star_index`).
+
+**kallisto** (`run_kallisto = true`, default `false`) pools all runs of a sample in one `kallisto quant` call. Set `kallisto_index` (an existing `.idx`) or `transcriptome_fasta` (transcript cDNA FASTA; the index is built and copied to `<outdir>/kallisto.idx`). A sample must not mix paired-end and single-end runs. For single-end data kallisto needs a fragment length estimate (`kallisto_fragment_length`, `kallisto_fragment_sd`). Use `--run_star false --run_kallisto true` to run kallisto only.
+
+Both tools use `rna_strandedness`: `unstranded`, `forward` (read 1 on the transcript strand) or `reverse` (dUTP / TruSeq stranded). For STAR it only selects the column written to the count matrix, because the per-sample tables keep all three.
+
+| Parameter | Description |
+|---|---|
+| `genome_fasta_file`, `gtf_file` | Genome FASTA and annotation (GTF); needed to build a STAR index. `gtf_file` also enables gene-level kallisto tables |
+| `star_index` | Pre-built STAR index directory; built if empty |
+| `run_star`, `run_kallisto` | Enable each branch (defaults `true` / `false`) |
+| `rna_strandedness` | `unstranded` (default), `forward` or `reverse` |
+| `star_threads`, `star_sjdb_overhang`, `star_genome_sa_index_nbases`, `star_extra_args` | STAR resources and options. The `star` label in the `Altius` profile requests 40 GB + 10 GB per attempt |
+| `transcriptome_fasta`, `kallisto_index` | kallisto reference; the transcriptome and the GTF must be the same annotation release |
+| `kallisto_threads`, `kallisto_kmer`, `kallisto_bootstraps`, `kallisto_fragment_length`, `kallisto_fragment_sd`, `kallisto_extra_args` | kallisto options (bootstraps are needed for sleuth) |
+| `publish_fastq` | Copy downloaded SRA FASTQs to `outdir` (default `true`); set to `false` for large RNA-seq sets |
+
+The STAR and kallisto software is in the container (`container/environment.yml`), so rebuild the image after pulling these changes.
 
 ## QC workflows
 
@@ -263,6 +313,24 @@ Each `fdr<X>/` folder contains:
 | `<sample_id>.peaks.fdr<X>.bed.gz(.tbi)` (+ `.bb`) | Peaks: summits within hotspots, trimmed to the width of the peak |
 
 Use peaks for downstream analyses such as building the DHS index.
+
+## RNA-seq outputs
+
+```
+<outdir>/
+├── <sample_id>/
+│   ├── <sample_id>.star.bam(.bai)                  # merged STAR alignments (run_star)
+│   ├── <sample_id>.ReadsPerGene.tsv                # STAR gene counts summed over runs: unstranded, forward, reverse columns
+│   ├── <sample_id>.kallisto/                       # kallisto output: abundance.tsv, abundance.h5, run_info.json (run_kallisto)
+│   └── stats/<align_id>/                           # fastp reports, STAR Log.final.out and SJ.out.tab, ffq metadata (SRA mode)
+├── rnaseq.gene_counts.<strandedness>.tsv           # STAR gene counts, genes x samples
+├── rnaseq.kallisto.transcript_{counts,tpm}.tsv     # kallisto estimated counts and TPM, transcripts x samples
+├── rnaseq.kallisto.gene_{counts,tpm}.tsv           # same summed per gene (only if `gtf_file` is set)
+├── star_index/                                     # only if built by the pipeline
+└── kallisto.idx                                    # only if built by the pipeline
+```
+
+Gene-level kallisto tables are plain sums of transcript values. For differential expression, run tximport on the per-sample `<sample_id>.kallisto/` folders instead.
 
 # Authors
 
